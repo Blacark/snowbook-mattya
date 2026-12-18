@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#08172f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cpath fill='%23ffdf8a' d='M30 0 36 23 60 30 36 37 30 60 23 37 0 30 23 23Z'/%3E%3C/svg%3E">
 <meta name="description" content="输入名字，翻开雪夜里的圣诞立体书。"><meta name="robots" content="noindex, nofollow"><meta property="og:title" content="圣诞奇妙夜 · 雪地来信"><meta property="og:description" content="翻开绘本，看看雪地上写给你的祝福。"><title>圣诞奇妙夜 · 写给你的雪地来信</title>
-<link rel="modulepreload" href="./book-Bc0JnUp-.js">
+<link rel="modulepreload" href="./book-Dm1c5ulk.js">
 <link rel="modulepreload" href="./geometry-C8Cvu34I.js">
 <link rel="modulepreload" href="./render-CSzCX96d.js">
 <style>
@@ -284,6 +284,94 @@ body.preparing.keypad #still{opacity:.26}
 </main>
 <audio id="recording" preload="none" playsinline webkit-playsinline loop hidden></audio>
 <script>(()=>{
+ const track=document.getElementById('recording'),path='../christmas.mp3';
+ const size=3855758,seconds=240.917333;
+ const ahead=()=>{
+   try{for(let i=0;i<track.buffered.length;i++)if(track.buffered.start(i)<=track.currentTime+.08&&track.buffered.end(i)>=track.currentTime)return track.buffered.end(i)-track.currentTime}
+   catch{}return 0;
+ };
+ const sleep=n=>new Promise(resolve=>setTimeout(resolve,n));
+ const msSupport=window.MediaSource?.isTypeSupported?.('audio/mpeg');
+ let opened=false,completed=false,cancelled=false;
+ window.snowStrokes=async load=>{
+   while(!completed&&!cancelled&&!track.error&&ahead()<27&&track.currentTime+ahead()<seconds-.3){
+     if(track.getAttribute('src')&&track.src.startsWith('blob:')&&!msSupport)break;
+     await sleep(1400);
+   }
+   load();
+ };
+ window.snowMusic=()=>{
+  if(opened||track.getAttribute('src'))return;
+  opened=true;
+  track.preload='auto';
+  if(!msSupport){track.src=path;return}
+  let media,url,active;
+  try{
+    media=new MediaSource();
+    url=URL.createObjectURL(media);
+  }catch{track.src=path;return}
+  const own=()=>track.getAttribute('src')===url;
+  const detach=()=>{
+   if(cancelled)return;
+   cancelled=true;active?.abort();URL.revokeObjectURL(url);
+   track.removeEventListener('error',native);
+   track.removeEventListener('loadstart',changed);
+  };
+  function changed(){if(!own())detach()}
+  function native(){
+   if(!own()||cancelled)return;
+   const pos=track.currentTime,playing=!track.paused&&!track.ended;
+   detach();
+   track.src=path;
+   if(pos>.05)track.addEventListener("loadedmetadata",()=>{if(track.getAttribute('src')===path)track.currentTime=pos},{once:true});
+   if(playing)track.play().catch(()=>{});
+  }
+  async function getPart(start,end){
+   active=new AbortController();
+   const timer=setTimeout(()=>active?.abort(),17500);
+   try{
+     const r=await fetch(path,{headers:{Range:'bytes='+start+'-'+end},cache:'no-store',credentials:'omit',signal:active.signal});
+     if(r.status!==206||r.headers.get('content-range')!=='bytes '+start+'-'+end+'/'+size){if(r.body)r.body.cancel().catch(()=>{});throw Error('range')}
+     const data=await r.arrayBuffer();if(data.byteLength!==end-start+1)throw Error('short read');return data;
+   }finally{clearTimeout(timer);active=null}
+  }
+  function push(buffer,bytes){
+   return new Promise((resolve,reject)=>{
+    const done=()=>{remove();resolve()};
+    const bad=()=>{remove();reject(Error('decode'))};
+    function remove(){buffer.removeEventListener('updateend',done);buffer.removeEventListener('error',bad);buffer.removeEventListener('abort',bad)}
+    buffer.addEventListener('updateend',done);buffer.addEventListener('error',bad);buffer.addEventListener('abort',bad);
+    try{buffer.appendBuffer(bytes)}catch(e){remove();reject(e)}
+   });
+  }
+  media.addEventListener('sourceopen',async()=>{
+    if(!own()||cancelled)return;
+    try{
+     const buffer=media.addSourceBuffer('audio/mpeg');
+     media.duration=seconds;
+     for(let start=0;start<size;){
+       while(!cancelled&&own()&&ahead()>54)await sleep(900);
+       if(cancelled||!own())return;
+       const end=Math.min(size-1,start+49152-1);
+       let bytes;
+       try{bytes=await getPart(start,end)}
+       catch{if(cancelled||!own())return;bytes=await getPart(start,end)}
+       if(cancelled||!own())return;
+       await push(buffer,bytes);
+       start=end+1;
+     }
+     if(media.readyState==='open'&&own()){media.endOfStream();completed=true}
+    }catch{native()}
+  },{once:true});
+  track.addEventListener('error',native);
+  track.addEventListener('loadstart',changed);
+  track.src=url;
+  setTimeout(()=>{if(own()&&!cancelled&&track.readyState===0)native()},24000);
+ };
+ document.getElementById('recipient').addEventListener('focus',window.snowMusic,{once:true});
+ setTimeout(window.snowMusic,1250);
+})();
+(()=>{
 const by=id=>document.getElementById(id),field=by("recipient"),form=by("personalize"),start=by("start"),note=by("nameNote"),body=document.body;
 let pending=false,loaded=false,failed=false;
 const label=start.lastChild;
@@ -308,8 +396,7 @@ document.addEventListener("submit",e=>{
  const parts=typeof Intl.Segmenter==='function'?[...new Intl.Segmenter("zh",{granularity:"grapheme"}).segment(name)]:[...name];
  if(!name||parts.length>16){note.textContent=!name?'请先写下你的名字':'名字最多写 16 个字';field.setAttribute('aria-invalid','true');field.focus();return}
  note.textContent='';field.blur();pending=true;label.nodeValue="正在准备绘本…";start.setAttribute('aria-busy','true');
- const music=by("recording");
- if(!music.getAttribute("src")){music.preload='auto';music.src='../christmas.mp3'}
+ window.snowMusic();
 },true);
 addEventListener("snowbook-ready",()=>{
  loaded=true;
@@ -325,7 +412,7 @@ addEventListener("snowbook-failed",()=>{
 setTimeout(()=>{if(pending&&!loaded&&!failed)label.nodeValue="正在加载雪景…"},10500);
 if(document.fonts)document.fonts.load('48px Vibes').then(fonts=>{if(fonts.length)body.classList.add("script-ready")}).catch(()=>{});
 })();</script>
-<script>import("./book-Bc0JnUp-.js").catch(()=>window.dispatchEvent(new Event("snowbook-failed")));</script>
+<script>import("./book-Dm1c5ulk.js").catch(()=>window.dispatchEvent(new Event("snowbook-failed")));</script>
 <!-- Three.js
 The MIT License
 
